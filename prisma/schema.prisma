@@ -1,0 +1,850 @@
+// ============================================
+// STUDIO WEB APP - COMPLETE PRISMA SCHEMA
+// Wedding Photography & Videography Studio Management Platform
+// ============================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum UserRole {
+  ADMIN
+  PHOTOGRAPHER
+  CLIENT
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  DEPOSIT_PAID
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+  PARTIAL
+}
+
+enum GalleryStatus {
+  DRAFT
+  ACTIVE
+  EXPIRED
+  ARCHIVED
+}
+
+enum ContractStatus {
+  DRAFT
+  SENT
+  VIEWED
+  SIGNED
+  DECLINED
+  EXPIRED
+}
+
+enum OrderStatus {
+  PENDING
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  COMPLETED
+  CANCELLED
+  REFUNDED
+}
+
+enum FulfillmentStatus {
+  PENDING
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  FAILED
+}
+
+// ============================================
+// CORE AUTH MODELS
+// ============================================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  emailVerified DateTime?
+  name          String?
+  avatar        String?
+  role          UserRole  @default(CLIENT)
+  passwordHash  String?
+  phone         String?
+  timezone      String    @default("UTC")
+  locale        String    @default("en")
+  metadata      Json?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts      Account[]
+  sessions      SessionAuth[]
+  photographer  Photographer?
+  client        Client?
+  addresses     Address[]
+  clientBookings      Booking[] @relation("ClientBookings")
+  photographerBookings  Booking[] @relation("PhotographerBookings")
+  invoices      Invoice[]
+  contracts     Contract[] @relation("ContractClient")
+  photographerContracts   Contract[] @relation("ContractPhotographer")
+  blogPosts     BlogPost[]
+  orders        Order[]
+
+  @@index([email])
+  @@index([role])
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model SessionAuth {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ============================================
+// PHOTOGRAPHER & CLIENT PROFILES
+// ============================================
+
+model Photographer {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bio             String?  @db.Text
+  shortBio        String?
+  specialties     String[] // stored as JSON array
+  experienceYears Int      @default(0)
+  baseLocation    String
+  travelRadius    Int      @default(50)
+  travelFee       Decimal  @default(0) @db.Decimal(10, 2)
+  equipment       String[]
+  portfolioImages String[]
+  socialLinks     Json?
+  isActive        Boolean  @default(true)
+  hourlyRate      Decimal? @db.Decimal(10, 2)
+  dayRate         Decimal? @db.Decimal(10, 2)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  availability    Availability[]
+  packages        Package[]
+  galleries       Gallery[]
+  portfolioItems  PortfolioItem[]
+
+  @@index([isActive])
+  @@index([baseLocation])
+}
+
+model Client {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyName     String?
+  referralSource  String?
+  notes           String?  @db.Text
+  tags            String[]
+  lifetimeValue   Decimal  @default(0) @db.Decimal(12, 2)
+  totalOrders     Int      @default(0)
+  totalSessions   Int      @default(0)
+  stripeCustomerId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  galleries       Gallery[]
+
+  @@index([tags])
+}
+
+// ============================================
+// ADDRESSES
+// ============================================
+
+model Address {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type         String
+  name         String?
+  line1        String
+  line2        String?
+  city         String
+  state        String
+  postalCode   String
+  country      String   @default("US")
+  phone        String?
+  isDefault    Boolean  @default(false)
+  instructions String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([userId])
+  @@index([type])
+}
+
+// ============================================
+// PACKAGES
+// ============================================
+
+model Package {
+  id              String   @id @default(cuid())
+  photographerId  String
+  photographer    Photographer @relation(fields: [photographerId], references: [id])
+  name            String
+  slug            String
+  description     String   @db.Text
+  shortDescription String?
+  sessionType     String
+  durationMinutes Int
+  basePrice       Decimal  @db.Decimal(10, 2)
+  depositType     String   @default("PERCENTAGE")
+  depositValue    Decimal  @default(25) @db.Decimal(5, 2)
+  includes        String[]
+  excludes        String[]
+  maxAttendees    Int?
+  deliveryTimeDays Int      @default(30)
+  revisionsIncluded Int     @default(2)
+  isActive        Boolean  @default(true)
+  isFeatured      Boolean  @default(false)
+  sortOrder       Int      @default(0)
+  coverImage      String?
+  galleryImages   String[]
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  bookings        Booking[]
+  addOns          PackageAddOn[]
+
+  @@unique([photographerId, slug])
+  @@index([photographerId, isActive])
+}
+
+model PackageAddOn {
+  id          String   @id @default(cuid())
+  packageId   String
+  package     Package  @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  price       Decimal  @db.Decimal(10, 2)
+  type        String
+  isRequired  Boolean  @default(false)
+  maxQuantity Int?
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  bookings    BookingAddOn[]
+
+  @@index([packageId])
+}
+
+// ============================================
+// AVAILABILITY
+// ============================================
+
+model Availability {
+  id             String   @id @default(cuid())
+  photographerId String
+  photographer   Photographer @relation(fields: [photographerId], references: [id], onDelete: Cascade)
+  dayOfWeek      Int
+  startTime      String
+  endTime        String
+  isRecurring    Boolean  @default(true)
+  specificDate   DateTime?
+  isBlocked      Boolean  @default(false)
+  reason         String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([photographerId, dayOfWeek])
+  @@index([photographerId, specificDate])
+}
+
+// ============================================
+// BOOKINGS
+// ============================================
+
+model Booking {
+  id              String   @id @default(cuid())
+  bookingNumber   String   @unique @default(cuid())
+  clientId        String
+  client          User     @relation("ClientBookings", fields: [clientId], references: [id])
+  photographerId  String
+  photographer    User     @relation("PhotographerBookings", fields: [photographerId], references: [id])
+  packageId       String
+  package         Package  @relation(fields: [packageId], references: [id])
+  sessionType     String
+  status          String   @default("PENDING")
+  eventDate       DateTime
+  startTime       String
+  endTime         String
+  timezone        String   @default("UTC")
+  location        String   @db.Text
+  venueName       String?
+  venueAddress    String?
+  guestCount      Int?
+  specialRequests String?  @db.Text
+  questionnaire   Json?
+  depositAmount   Decimal  @db.Decimal(10, 2)
+  depositPaid     Boolean  @default(false)
+  depositPaidAt   DateTime?
+  totalAmount     Decimal  @db.Decimal(10, 2)
+  amountPaid      Decimal  @default(0) @db.Decimal(10, 2)
+  balanceDue      Decimal  @db.Decimal(10, 2)
+  paymentStatus   String   @default("PENDING")
+  stripePaymentIntentId String?
+  stripeCustomerId String?
+  contractId      String?  @unique
+  galleryId       String?  @unique
+  cancelledAt     DateTime?
+  cancellationReason String?
+  refundAmount    Decimal  @default(0) @db.Decimal(10, 2)
+  metadata        Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  addOns          BookingAddOn[]
+  payments        Payment[]
+  invoices        Invoice[]
+  contracts       Contract[]
+  galleries       Gallery[]
+  timelineEvents  TimelineEvent[]
+
+  @@index([clientId])
+  @@index([photographerId])
+  @@index([eventDate])
+  @@index([status])
+}
+
+model BookingAddOn {
+  id         String   @id @default(cuid())
+  bookingId  String
+  booking    Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  addOnId    String
+  addOn      PackageAddOn @relation(fields: [addOnId], references: [id])
+  quantity   Int      @default(1)
+  price      Decimal  @db.Decimal(10, 2)
+  createdAt  DateTime @default(now())
+
+  @@index([bookingId])
+}
+
+// ============================================
+// PAYMENTS
+// ============================================
+
+model Payment {
+  id                 String   @id @default(cuid())
+  bookingId          String?
+  booking            Booking?  @relation(fields: [bookingId], references: [id])
+  orderId            String?
+  subscriptionId     String?
+  clientId           String
+  amount             Decimal  @db.Decimal(10, 2)
+  currency           String   @default("USD")
+  status             String   @default("PENDING")
+  type               String
+  stripePaymentIntentId String? @unique
+  stripeChargeId     String?  @unique
+  stripeRefundId     String?
+  description        String?
+  metadata           Json?
+  processedAt        DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([bookingId])
+  @@index([orderId])
+  @@index([subscriptionId])
+  @@index([clientId])
+  @@index([status])
+  @@index([stripePaymentIntentId])
+}
+
+// ============================================
+// PRODUCTS & ORDERS
+// ============================================
+
+model Product {
+  id              String   @id @default(cuid())
+  photographerId  String
+  name            String
+  slug            String
+  description     String   @db.Text
+  shortDescription String?
+  type            String
+  basePrice       Decimal  @db.Decimal(10, 2)
+  compareAtPrice  Decimal? @db.Decimal(10, 2)
+  costPrice       Decimal? @db.Decimal(10, 2)
+  sku             String?
+  barcode         String?
+  trackInventory  Boolean  @default(false)
+  inventoryCount  Int      @default(0)
+  lowStockThreshold Int    @default(5)
+  weight          Decimal? @db.Decimal(8, 2)
+  dimensions      Json?
+  shippingClass   String?
+  digitalFiles    String[]
+  previewImages   String[]
+  coverImage      String?
+  tags            String[]
+  collections     String[]
+  isActive        Boolean  @default(true)
+  isDigital       Boolean  @default(false)
+  isFeatured      Boolean  @default(false)
+  requiresShipping Boolean @default(true)
+  taxable         Boolean  @default(true)
+  taxCode         String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  images          ProductImage[]
+  variants        ProductVariant[]
+  orderItems      OrderItem[]
+
+  @@index([photographerId, isActive])
+  @@index([slug])
+  @@index([type])
+  @@unique([photographerId, slug])
+}
+
+model ProductImage {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  url       String
+  alt       String?
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+}
+
+model ProductVariant {
+  id         String   @id @default(cuid())
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name       String
+  price      Decimal  @db.Decimal(10, 2)
+  sku        String?
+  inventory  Int      @default(0)
+  options    Json
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  
+  orderItems  OrderItem[]
+
+  @@index([productId])
+}
+
+model Order {
+  id              String       @id @default(cuid())
+  orderNumber     String       @unique @default(cuid())
+  clientId        String
+  client          User         @relation(fields: [clientId], references: [id])
+  status          String       @default("PENDING")
+  subtotal        Decimal      @db.Decimal(10, 2)
+  taxAmount       Decimal      @default(0) @db.Decimal(10, 2)
+  shippingAmount  Decimal      @default(0) @db.Decimal(10, 2)
+  discountAmount  Decimal      @default(0) @db.Decimal(10, 2)
+  totalAmount     Decimal      @db.Decimal(10, 2)
+  currency        String       @default("USD")
+  paymentStatus   String       @default("PENDING")
+  fulfillmentStatus String     @default("PENDING")
+  shippingAddress Json?
+  billingAddress  Json?
+  notes           String?      @db.Text
+  stripePaymentIntentId String?
+  stripeCustomerId String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  items           OrderItem[]
+
+  @@index([clientId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id          String   @id @default(cuid())
+  orderId     String
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id])
+  variantId   String?
+  variant     ProductVariant? @relation(fields: [variantId], references: [id])
+  quantity    Int
+  price       Decimal  @db.Decimal(10, 2)
+  total       Decimal  @db.Decimal(10, 2)
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+// ============================================
+// PORTFOLIO
+// ============================================
+
+model PortfolioItem {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  title       String
+  description String?  @db.Text
+  category    String
+  coverImage  String
+  images      String[]
+  videos      String?
+  status      String   @default("DRAFT")
+  photographerId String
+  photographer Photographer @relation(fields: [photographerId], references: [id], onDelete: Cascade)
+  featured    Boolean  @default(false)
+  sortOrder   Int      @default(0)
+  publishedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([status])
+  @@index([category])
+  @@index([photographerId])
+}
+
+// ============================================
+// BLOG
+// ============================================
+
+model BlogPost {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  title       String
+  excerpt     String?  @db.Text
+  content     String   @db.Text
+  coverImage  String?
+  authorId    String
+  author      User     @relation(fields: [authorId], references: [id])
+  category    String?
+  tags        String[]
+  status      String   @default("DRAFT")
+  featured    Boolean  @default(false)
+  publishedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([slug])
+  @@index([status, publishedAt])
+  @@index([authorId])
+  @@index([tags])
+}
+
+// ============================================
+// NEWSLETTER
+// ============================================
+
+model NewsletterSubscriber {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  source    String?  @default("website")
+  active    Boolean  @default(true)
+  subscribedAt DateTime @default(now())
+  unsubscribedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([email])
+  @@index([active])
+}
+
+// ============================================
+// GALLERY
+// ============================================
+
+model Gallery {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  title       String
+  description String?  @db.Text
+  coverImage  String?
+  status      String   @default("DRAFT")
+  eventDate   DateTime?
+  expiresAt   DateTime?
+  downloadEnabled Boolean @default(true)
+  watermarkEnabled Boolean @default(true)
+  password    String?
+  photographerId String
+  photographer Photographer @relation(fields: [photographerId], references: [id])
+  clientId    String?
+  client      Client?  @relation(fields: [clientId], references: [id])
+  bookingId   String?
+  booking     Booking? @relation(fields: [bookingId], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  publishedAt DateTime?
+
+  images      GalleryImage[]
+
+  @@index([status])
+  @@index([photographerId])
+  @@index([clientId])
+  @@index([slug])
+}
+
+model GalleryImage {
+  id        String   @id @default(cuid())
+  galleryId String
+  gallery   Gallery  @relation(fields: [galleryId], references: [id], onDelete: Cascade)
+  url       String
+  thumbnail String?
+  title     String?
+  description String?
+  sortOrder Int      @default(0)
+  width     Int?
+  height    Int?
+  fileSize  Int?
+  mimeType  String?
+  isFavorite Boolean @default(false)
+  isHidden  Boolean  @default(false)
+  metadata  Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([galleryId])
+  @@index([sortOrder])
+}
+
+// ============================================
+// CONTRACTS
+// ============================================
+
+model Contract {
+  id              String   @id @default(cuid())
+  contractNumber  String   @unique @default(cuid())
+  clientId        String
+  client          User     @relation("ContractClient", fields: [clientId], references: [id])
+  photographerId  String
+  photographer    User     @relation("ContractPhotographer", fields: [photographerId], references: [id])
+  bookingId       String?
+  booking         Booking? @relation(fields: [bookingId], references: [id])
+  status          String   @default("DRAFT")
+  title           String
+  content         String   @db.Text
+  htmlContent     String?  @db.Text
+  sentAt          DateTime?
+  viewedAt        DateTime?
+  signedAt        DateTime?
+  signedBy        String?
+  ipAddress       String?
+  userAgent       String?
+  expiresAt       DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([clientId])
+  @@index([photographerId])
+  @@index([status])
+  @@index([bookingId])
+}
+
+// ============================================
+// INVOICES
+// ============================================
+
+model Invoice {
+  id              String   @id @default(cuid())
+  invoiceNumber   String   @unique @default(cuid())
+  bookingId       String?
+  booking         Booking? @relation(fields: [bookingId], references: [id])
+  clientId        String
+  client          User     @relation(fields: [clientId], references: [id])
+  status          String   @default("DRAFT")
+  issueDate       DateTime @default(now())
+  dueDate         DateTime
+  paidAt          DateTime?
+  subtotal        Decimal  @db.Decimal(10, 2)
+  taxAmount       Decimal  @default(0) @db.Decimal(10, 2)
+  discountAmount  Decimal  @default(0) @db.Decimal(10, 2)
+  totalAmount     Decimal  @db.Decimal(10, 2)
+  amountPaid      Decimal  @default(0) @db.Decimal(10, 2)
+  balanceDue      Decimal  @db.Decimal(10, 2)
+  currency        String   @default("USD")
+  notes           String?  @db.Text
+  terms           String?  @db.Text
+  stripeInvoiceId String?
+  sentAt          DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  items           InvoiceItem[]
+
+  @@index([bookingId])
+  @@index([clientId])
+  @@index([status])
+  @@index([dueDate])
+}
+
+model InvoiceItem {
+  id          String   @id @default(cuid())
+  invoiceId   String
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  description String
+  quantity    Int      @default(1)
+  unitPrice   Decimal  @db.Decimal(10, 2)
+  total       Decimal  @db.Decimal(10, 2)
+  sortOrder   Int      @default(0)
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([invoiceId])
+}
+
+// ============================================
+// EMAIL TEMPLATES
+// ============================================
+
+model EmailTemplate {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  subject     String
+  htmlContent String   @db.Text
+  textContent String?  @db.Text
+  variables   String[]
+  isActive    Boolean  @default(true)
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([name])
+  @@index([isActive])
+}
+
+// ============================================
+// STUDIO SETTINGS
+// ============================================
+
+model StudioSettings {
+  id                        String   @id @default("singleton")
+  studioName                String
+  studioTagline             String?
+  studioEmail               String
+  studioPhone               String?
+  studioAddress             Json
+  timezone                  String   @default("UTC")
+  currency                  String   @default("USD")
+  bookingEnabled            Boolean  @default(true)
+  minBookingNotice          Int      @default(24)
+  maxBookingWindow          Int      @default(365)
+  depositRequired           Boolean  @default(true)
+  defaultDepositPct         Int      @default(25)
+  cancellationPolicy        String   @db.Text
+  reschedulePolicy          String   @db.Text
+  defaultWatermark          String
+  watermarkOpacity          Int      @default(30)
+  watermarkPosition         String   @default("center")
+  defaultGalleryExpiryDays  Int      @default(30)
+  galleryDownloadDefault    Boolean  @default(true)
+  shopEnabled               Boolean  @default(true)
+  taxIncluded               Boolean  @default(false)
+  taxRate                   Decimal  @default(0) @db.Decimal(5, 4)
+  freeShippingThreshold     Decimal  @default(0) @db.Decimal(10, 2)
+  maintenanceMode           Boolean  @default(false)
+  maintenanceMessage        String?  @db.Text
+  updatedAt                 DateTime @updatedAt
+  updatedBy                 String?
+
+  @@index([id])
+}
+
+// ============================================
+// TIMELINE EVENTS
+// ============================================
+
+model TimelineEvent {
+  id          String   @id @default(cuid())
+  bookingId   String
+  booking     Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  type        String
+  title       String
+  description String?
+  status      String
+  dueDate     DateTime?
+  completedAt DateTime?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([bookingId])
+  @@index([type])
+  @@index([status])
+}
+
+// ============================================
+// AUDIT LOG
+// ============================================
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String
+  entity    String
+  entityId  String
+  oldData   Json?
+  newData   Json?
+  ipAddress String?
+  userAgent String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([entity, entityId])
+  @@index([action])
+  @@index([createdAt])
+}
